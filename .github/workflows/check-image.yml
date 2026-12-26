@@ -1,0 +1,35 @@
+name: Check Kaifeng Slow Travel image
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and test the image
+        env:
+          KAIFENG_IMAGE: kaifeng-slow-travel:check
+          VITE_AMAP_WEB_JS_KEY: smoke-test
+        run: |
+          docker compose config --quiet
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$KAIFENG_IMAGE" .
+          docker compose up -d --no-build --pull never --wait --wait-timeout 150
+          curl -fsS http://localhost:7860/health
+          curl -fsS http://localhost:7860/assets/runtime-config.js | grep -q smoke-test
+          docker compose exec -T trip-planner node -e "require('/app/backend/node_modules/crypto-js')"
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --tail=100
